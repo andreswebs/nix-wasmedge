@@ -7,6 +7,20 @@
   };
 
   outputs = { self, nixpkgs, flake-utils, wasmedge-src }@args:
+    let
+      overlay = final: prev: {
+        inherit (self.packages.${final.system} or {})
+        wasmedge-core
+        wasmedge-full
+        wasi-nn-ggml
+        wasi-nn-whisper
+        wasi-nn-tflite
+        wasi-nn-piper
+        wasi-nn-bitnet
+        wasi-nn-mlx;
+        wasmedge = (self.packages.${final.system} or {}).default or null;
+      };
+    in
     flake-utils.lib.eachDefaultSystem (system:
       let
         pkgs = import nixpkgs { inherit system; };
@@ -183,8 +197,9 @@
             wasi-nn-piper = wasmedge-wasi-nn-piper;
             wasi-nn-bitnet = wasmedge-wasi-nn-bitnet;
             wasi-nn-mlx = wasmedge-wasi-nn-mlx;
-            default = wasmedge-core;
+            default = wasmedge-full;
           };
+
           devShells = {
             default = pkgs.mkShell {
               buildInputs = (with pkgs; [
@@ -201,6 +216,9 @@
               WASMEDGE_PLUGIN_PATH = "$PWD/build/plugins"; # Informational; adjust after build
             };
           };
+
         }
-    );
+    ) // {
+      overlays.default = overlay;
+    };
 }
