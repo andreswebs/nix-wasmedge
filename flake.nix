@@ -134,6 +134,7 @@
               "-DWASMEDGE_BUILD_TOOLS=OFF"
               "-DBUILD_SHARED_LIBS=OFF"
               "-DWASMEDGE_USE_LLVM=ON"
+              "-DWASMEDGE_LINK_LLVM_STATIC=OFF"
               # Ensure we use nixpkgs LLVM / LLD
               "-DLLVM_DIR=${llvmPackages.llvm.dev}/lib/cmake/llvm"
               "-DLLD_DIR=${llvmPackages.lld.dev}/lib/cmake/lld"
@@ -153,7 +154,26 @@
             ++ pkgs.lib.optionals (enablePlugins && system == "aarch64-darwin") macArm64Flags
             ++ pkgs.lib.optionals (backend != null) ["-DWASMEDGE_PLUGIN_WASI_NN_BACKEND=${backend}"]
             ++ extraFlags;
-            # TODO: Consider adding -DWASMEDGE_LINK_LLVM_STATIC=OFF explicitly (default OFF) for clarity.
+
+            installPhase = ''
+              runHook preInstall
+              mkdir -p $out/{lib,include,bin}
+              cp -r lib/* $out/lib/ || true
+              cp -r include/* $out/include/ || exit 1
+              if [ -d bin ]; then
+                cp -r bin/* $out/bin/ || exit 1
+              fi
+              ${pkgs.lib.optionalString enablePlugins ''
+                if [ -d plugins ]; then
+                  mkdir -p $out/lib/wasmedge
+                  cp -r plugins/* $out/lib/wasmedge/ || exit 1
+                  # wrapProgram $out/bin/wasmedge ## TODO
+                  ## TODO: set DYLD_LIBRARY_PATH, LD_LIBRARY_PATH, WASMEDGE_PLUGIN_PATH
+                fi
+              ''}
+              runHook postInstall
+            '';
+
             # TODO: Heavy backends (OpenVINO, PyTorch, ChatTTS, CUDA variants) intentionally omitted for now.
           };
 
@@ -161,17 +181,16 @@
         wasmedge-core = mkWasmEdge { name = "wasmedge-core"; enablePlugins = false; extraFlags = [ "-DWASMEDGE_BUILD_PLUGINS=OFF" ]; };
 
         # Full plugin build (excluding WASI-NN backend specific selection)
-        wasmedge-full = mkWasmEdge { name = "wasmedge-full"; enablePlugins = true; };
+        wasmedge-full = mkWasmEdge { name = "wasmedge-full"; };
 
         # WASI-NN backend variants
-        wasmedge-wasi-nn-ggml = mkWasmEdge { name = "wasmedge-wasi-nn-ggml"; backend = "GGML"; enablePlugins = true; };
-        wasmedge-wasi-nn-whisper = mkWasmEdge { name = "wasmedge-wasi-nn-whisper"; backend = "Whisper"; enablePlugins = true; };
-        wasmedge-wasi-nn-tflite = mkWasmEdge { name = "wasmedge-wasi-nn-tflite"; backend = "TensorFlowLite"; enablePlugins = true; };
-        wasmedge-wasi-nn-piper = mkWasmEdge { name = "wasmedge-wasi-nn-piper"; backend = "Piper"; enablePlugins = true; };
+        wasmedge-wasi-nn-ggml = mkWasmEdge { name = "wasmedge-wasi-nn-ggml"; backend = "GGML"; };
+        wasmedge-wasi-nn-whisper = mkWasmEdge { name = "wasmedge-wasi-nn-whisper"; backend = "Whisper"; };
+        wasmedge-wasi-nn-tflite = mkWasmEdge { name = "wasmedge-wasi-nn-tflite"; backend = "TensorFlowLite"; };
+        wasmedge-wasi-nn-piper = mkWasmEdge { name = "wasmedge-wasi-nn-piper"; backend = "Piper"; };
         wasmedge-wasi-nn-bitnet = mkWasmEdge {
           name = "wasmedge-wasi-nn-bitnet";
           backend = "BitNet";
-          enablePlugins = true;
           extraFlags = (
             if pkgs.stdenv.isLinux then
               pkgs.lib.optionals (system == "x86_64-linux") ["-DWASMEDGE_PLUGIN_WASI_NN_BITNET_X86_TL2=ON"] ++
@@ -198,23 +217,6 @@
             wasi-nn-bitnet = wasmedge-wasi-nn-bitnet;
             wasi-nn-mlx = wasmedge-wasi-nn-mlx;
             default = wasmedge-full;
-          };
-
-          devShells = {
-            default = pkgs.mkShell {
-              buildInputs = (with pkgs; [
-                ffmpeg
-                opencv
-                ninja
-                gcovr
-              ]) ++ baseBuildInputs ++ pluginExtraInputs;
-              LIBCLANG_PATH = "${llvmPackages.libclang.lib}/lib";
-              CC = "clang";
-              CXX = "clang++";
-              LLVM_DIR = "${llvmPackages.llvm.dev}/lib/cmake/llvm";
-              LLD_DIR = "${llvmPackages.lld.dev}/lib/cmake/lld";
-              WASMEDGE_PLUGIN_PATH = "$PWD/build/plugins"; # Informational; adjust after build
-            };
           };
 
         }
